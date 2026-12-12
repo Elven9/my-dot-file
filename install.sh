@@ -60,6 +60,8 @@ link() {
   echo "linked: $dst -> $src"
 }
 
+link zsh/.zshenv "$HOME/.zshenv"
+link zsh/.zprofile "$HOME/.zprofile"
 link nvim "$HOME/.config/nvim"
 link default-packages "$NVM_DIR/default-packages"
 
