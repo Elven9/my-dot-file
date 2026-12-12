@@ -10,6 +10,7 @@ brew "jq"       # JSON processor
 brew "just"     # command runner (https://github.com/casey/just)
 brew "eza"      # modern ls (aliased as ls in .zshrc)
 brew "bat"      # cat with syntax highlighting (aliased as cat in .zshrc)
+brew "zoxide"   # z - jump to frequently used folders
 
 # macOS only (casks and mole don't exist on Linux)
 if OS.mac?

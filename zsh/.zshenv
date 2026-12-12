@@ -36,9 +36,24 @@ if [[ -n $HOMEBREW_PREFIX ]]; then
   infopath=($HOMEBREW_PREFIX/share/info $infopath)
 fi
 
+# --- Node (nvm) --------------------------------------------------------------
+# Put nvm's default node version on PATH without loading nvm (slow): node, npm
+# and global npm tools then work in every shell, also scripts and ssh commands.
+# .zshrc loads nvm itself the first time `nvm` is run.
+export NVM_DIR=$HOME/.nvm
+_node_bin=()
+if [[ -r $NVM_DIR/alias/default ]]; then
+  _node_v=$(<$NVM_DIR/alias/default)                     # e.g. 26.3.0, 26, node, lts/*
+  [[ -n $_node_v && -f $NVM_DIR/alias/$_node_v ]] && _node_v=$(<$NVM_DIR/alias/$_node_v)
+  [[ $_node_v == (node|stable|lts/*) ]] && _node_v=      # newest installed version
+  _node_bin=( $NVM_DIR/versions/node/v${_node_v#v}*/bin(N/nOn[1]) )
+fi
+unset _node_v
+
 # --- PATH ------------------------------------------------------------------
 # First match wins. (N) drops a folder that does not exist on this machine.
 path=(
+  $_node_bin
   $HOME/.local/bin(N)
   $HOME/Tooling/bin(N)
   ${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/bin}
@@ -46,9 +61,9 @@ path=(
   $HOME/go/bin(N)
   $path
 )
+unset _node_bin
 
 # --- Tools -----------------------------------------------------------------
-export NVM_DIR=$HOME/.nvm       # nvm itself is loaded in .zshrc (slow, interactive only)
 export GPG_TTY=$TTY             # gpg asks for passphrases on this terminal
 
 if (( $+commands[code] )); then
