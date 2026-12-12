@@ -2,4 +2,3 @@
 # nvm reads this from $NVM_DIR/default-packages
 @earendil-works/pi-coding-agent
 typescript
-@usebruno/cli
