@@ -10,10 +10,12 @@
 #   - a link pointing anywhere else is replaced;
 #   - git clones that already exist are left alone (update them with
 #     `omz update` / git pull, not with this script);
-#   - brew bundle only installs what is missing.
+#   - brew bundle only installs what is missing;
+#   - the login shell is only switched when it is not zsh yet.
 # Keep it this way when adding steps: check before you change.
 #
-# Requires brew, nvm, git and zsh; fails before changing anything if one is missing.
+# Requires brew, nvm and git; fails before changing anything if one is missing.
+# zsh itself comes from the Brewfile.
 # Usage: ./install.sh          (NO_BREW=1 ./install.sh skips brew bundle)
 #
 set -euo pipefail
@@ -24,7 +26,6 @@ DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 missing=()
 command -v brew >/dev/null 2>&1 || missing+=("brew (https://brew.sh)")
 command -v git >/dev/null 2>&1 || missing+=("git")
-command -v zsh >/dev/null 2>&1 || missing+=("zsh (system package manager, e.g. apt install zsh)")
 # nvm is a shell function, not a binary: load it from its install folder.
 # nvm.sh is not written for set -eu, so load it with those off.
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
@@ -103,8 +104,34 @@ if [ -z "${NO_BREW:-}" ]; then
   brew bundle --file="$DOTFILES/Brewfile"
 fi
 
-# The login shell is not changed here (chsh asks for a password): just remind.
-case "${SHELL:-}" in
-  */zsh) ;;
-  *) echo "note: your login shell is ${SHELL:-unknown}; switch to zsh with: chsh -s \"$(command -v zsh)\"" ;;
+# zsh comes from the Brewfile, so it can only be missing when brew bundle was skipped.
+if ! command -v zsh >/dev/null 2>&1; then
+  echo "note: zsh is not installed; run ./install.sh without NO_BREW=1 to install it"
+  exit 0
+fi
+
+# Login shell: switch to zsh unless it already is a zsh (any zsh: macOS keeps /bin/zsh).
+# Read from the user database: $SHELL only changes after logging in again.
+if [ "$(uname)" = Darwin ]; then
+  login_shell="$(dscl . -read "/Users/$USER" UserShell 2>/dev/null | awk '{print $2}')"
+else
+  login_shell="$(getent passwd "$USER" | cut -d: -f7)"
+fi
+case "$login_shell" in
+  */zsh) echo "ok:     login shell $login_shell" ;;
+  *)
+    zsh_path="$(command -v zsh)"
+    if [ ! -t 0 ]; then
+      # No terminal to type the sudo password into: leave it to a manual run.
+      echo "note: login shell is ${login_shell:-unknown}; run ./install.sh in a terminal to switch to $zsh_path"
+    else
+      echo "login shell is ${login_shell:-unknown}; switching to $zsh_path (sudo asks for your password)"
+      # chsh only accepts shells listed in /etc/shells; brew's zsh is not there yet.
+      if ! grep -qx "$zsh_path" /etc/shells; then
+        echo "$zsh_path" | sudo tee -a /etc/shells >/dev/null
+      fi
+      sudo chsh -s "$zsh_path" "$USER"
+      echo "switched: login shell -> $zsh_path (takes effect at your next login)"
+    fi
+    ;;
 esac

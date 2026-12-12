@@ -2,6 +2,7 @@
 # Install all:   brew bundle --file=Brewfile
 # Check status:  brew bundle check --file=Brewfile
 
+brew "zsh"      # shell (same version on macOS and Linux)
 brew "neovim"   # nvim - editor
 brew "yazi"     # terminal file manager
 brew "ripgrep"  # rg - fast recursive search
