@@ -11,31 +11,27 @@
 #   - git clones that already exist are left alone (update them with
 #     `omz update` / git pull, not with this script);
 #   - brew bundle only installs what is missing;
-#   - the login shell is only switched when it is not zsh yet.
+#   - the login shell is only switched when it is not zsh yet;
+#   - nvm and node are only installed when missing (upgrade nvm by running
+#     its installer again, see install_nvm below).
 # Keep it this way when adding steps: check before you change.
 #
-# Requires brew, nvm and git; fails before changing anything if one is missing.
-# zsh itself comes from the Brewfile.
+# Requires brew, git and curl; fails before changing anything if one is missing.
+# zsh comes from the Brewfile; nvm and node are installed by this script.
 # Usage: ./install.sh          (NO_BREW=1 ./install.sh skips brew bundle)
 #
 set -euo pipefail
 
 DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+NVM_VERSION=v0.42.0                      # https://github.com/nvm-sh/nvm/releases
+export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+
 # Required tools: stop before changing anything if one is missing.
 missing=()
 command -v brew >/dev/null 2>&1 || missing+=("brew (https://brew.sh)")
 command -v git >/dev/null 2>&1 || missing+=("git")
-# nvm is a shell function, not a binary: load it from its install folder.
-# nvm.sh is not written for set -eu, so load it with those off.
-export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-if [ -s "$NVM_DIR/nvm.sh" ]; then
-  set +eu
-  # shellcheck source=/dev/null
-  . "$NVM_DIR/nvm.sh" --no-use
-  set -eu
-fi
-command -v nvm >/dev/null 2>&1 || missing+=("nvm (https://github.com/nvm-sh/nvm)")
+command -v curl >/dev/null 2>&1 || missing+=("curl")
 if [ ${#missing[@]} -gt 0 ]; then
   echo "error: missing required tools:" >&2
   printf '  - %s\n' "${missing[@]}" >&2
@@ -97,41 +93,75 @@ link zsh/.zprofile "$HOME/.zprofile"
 link zsh/.zshrc "$HOME/.zshrc"
 link zsh/.p10k.zsh "$HOME/.p10k.zsh"
 link nvim "$HOME/.config/nvim"
-link default-packages "$NVM_DIR/default-packages"
 
 # Homebrew packages (skip with NO_BREW=1)
 if [ -z "${NO_BREW:-}" ]; then
   brew bundle --file="$DOTFILES/Brewfile"
 fi
 
+# --- Login shell -------------------------------------------------------------
 # zsh comes from the Brewfile, so it can only be missing when brew bundle was skipped.
 if ! command -v zsh >/dev/null 2>&1; then
   echo "note: zsh is not installed; run ./install.sh without NO_BREW=1 to install it"
-  exit 0
+else
+  # Switch to zsh unless the login shell already is a zsh (any zsh: macOS keeps /bin/zsh).
+  # Read from the user database: $SHELL only changes after logging in again.
+  if [ "$(uname)" = Darwin ]; then
+    login_shell="$(dscl . -read "/Users/$USER" UserShell 2>/dev/null | awk '{print $2}')"
+  else
+    login_shell="$(getent passwd "$USER" | cut -d: -f7)"
+  fi
+  case "$login_shell" in
+    */zsh) echo "ok:     login shell $login_shell" ;;
+    *)
+      zsh_path="$(command -v zsh)"
+      if [ ! -t 0 ]; then
+        # No terminal to type the sudo password into: leave it to a manual run.
+        echo "note: login shell is ${login_shell:-unknown}; run ./install.sh in a terminal to switch to $zsh_path"
+      else
+        echo "login shell is ${login_shell:-unknown}; switching to $zsh_path (sudo asks for your password)"
+        # chsh only accepts shells listed in /etc/shells; brew's zsh is not there yet.
+        if ! grep -qx "$zsh_path" /etc/shells; then
+          echo "$zsh_path" | sudo tee -a /etc/shells >/dev/null
+        fi
+        sudo chsh -s "$zsh_path" "$USER"
+        echo "switched: login shell -> $zsh_path (takes effect at your next login)"
+      fi
+      ;;
+  esac
 fi
 
-# Login shell: switch to zsh unless it already is a zsh (any zsh: macOS keeps /bin/zsh).
-# Read from the user database: $SHELL only changes after logging in again.
-if [ "$(uname)" = Darwin ]; then
-  login_shell="$(dscl . -read "/Users/$USER" UserShell 2>/dev/null | awk '{print $2}')"
+# --- nvm and node ----------------------------------------------------------------
+# install_nvm: run nvm's installer (also upgrades an existing install to NVM_VERSION).
+# PROFILE=/dev/null: the installer must not edit shell files; .zshrc is a link into
+# this repo and already sets nvm up (.zshenv: node on PATH, .zshrc: lazy nvm).
+install_nvm() {
+  curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/$NVM_VERSION/install.sh" \
+    | PROFILE=/dev/null NVM_DIR="$NVM_DIR" bash
+}
+if [ -s "$NVM_DIR/nvm.sh" ]; then
+  echo "ok:     $NVM_DIR (nvm $(sed -n 's/.*"version": *"\(.*\)".*/\1/p' "$NVM_DIR/package.json"))"
 else
-  login_shell="$(getent passwd "$USER" | cut -d: -f7)"
+  echo "installing nvm $NVM_VERSION into $NVM_DIR"
+  install_nvm
+  echo "note: ignore nvm's \"add these lines\" hint above: .zshenv and .zshrc already set nvm up"
 fi
-case "$login_shell" in
-  */zsh) echo "ok:     login shell $login_shell" ;;
-  *)
-    zsh_path="$(command -v zsh)"
-    if [ ! -t 0 ]; then
-      # No terminal to type the sudo password into: leave it to a manual run.
-      echo "note: login shell is ${login_shell:-unknown}; run ./install.sh in a terminal to switch to $zsh_path"
-    else
-      echo "login shell is ${login_shell:-unknown}; switching to $zsh_path (sudo asks for your password)"
-      # chsh only accepts shells listed in /etc/shells; brew's zsh is not there yet.
-      if ! grep -qx "$zsh_path" /etc/shells; then
-        echo "$zsh_path" | sudo tee -a /etc/shells >/dev/null
-      fi
-      sudo chsh -s "$zsh_path" "$USER"
-      echo "switched: login shell -> $zsh_path (takes effect at your next login)"
-    fi
-    ;;
-esac
+
+# Global npm packages for every node version: must be in place before node is installed.
+link default-packages "$NVM_DIR/default-packages"
+
+# Node: install the current LTS when no version is installed yet. The first version
+# becomes nvm's default, which .zshenv puts on PATH. default-packages come with it.
+if compgen -G "$NVM_DIR/versions/node/v*" >/dev/null; then
+  echo "ok:     node $(ls "$NVM_DIR/versions/node" | tr '\n' ' ')"
+else
+  echo "installing node (LTS) with nvm"
+  # nvm.sh is not written for set -eu, so load and run it with those off.
+  set +eu
+  # shellcheck source=/dev/null
+  . "$NVM_DIR/nvm.sh" --no-use
+  nvm install --lts
+  status=$?
+  set -eu
+  [ "$status" -eq 0 ] || { echo "error: nvm install --lts failed" >&2; exit 1; }
+fi
