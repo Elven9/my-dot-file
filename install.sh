@@ -10,14 +10,17 @@
 #   - a link pointing anywhere else is replaced;
 #   - git clones that already exist are left alone (update them with
 #     `omz update` / git pull, not with this script);
+#   - Debian/Ubuntu: only missing apt packages are installed;
+#   - Homebrew is only installed when no brew is found;
 #   - brew bundle only installs what is missing;
 #   - the login shell is only switched when it is not zsh yet;
 #   - nvm and node are only installed when missing (upgrade nvm by running
 #     its installer again, see install_nvm below).
 # Keep it this way when adding steps: check before you change.
 #
-# Requires brew, git and curl; fails before changing anything if one is missing.
-# zsh comes from the Brewfile; nvm and node are installed by this script.
+# Requires git and curl (installed with apt on Debian/Ubuntu); fails before
+# changing anything else if one is missing.
+# Installs Homebrew, nvm and node when missing; zsh comes from the Brewfile.
 # Usage: ./install.sh          (NO_BREW=1 ./install.sh skips brew bundle)
 #
 set -euo pipefail
@@ -27,9 +30,34 @@ DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NVM_VERSION=v0.42.0                      # https://github.com/nvm-sh/nvm/releases
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 
+# --- Debian/Ubuntu system packages ---------------------------------------------------
+# Homebrew on Linux needs these (https://docs.brew.sh/Homebrew-on-Linux#requirements);
+# git and curl are also used by this script. Other distros: install them by hand.
+APT_PACKAGES=(build-essential procps curl file git)
+if [ "$(uname)" = Linux ] && [ -f /etc/debian_version ]; then
+  apt_missing=()
+  for pkg in "${APT_PACKAGES[@]}"; do
+    dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed" || apt_missing+=("$pkg")
+  done
+  if [ ${#apt_missing[@]} -eq 0 ]; then
+    echo "ok:     apt packages ${APT_PACKAGES[*]}"
+  else
+    if [ "$(id -u)" -eq 0 ]; then
+      sudo=()
+    elif [ -t 0 ] || sudo -n true 2>/dev/null; then
+      sudo=(sudo)
+    else
+      echo "error: missing apt packages: ${apt_missing[*]}; run ./install.sh in a terminal (sudo asks for your password)" >&2
+      exit 1
+    fi
+    echo "installing apt packages: ${apt_missing[*]} (sudo may ask for your password)"
+    "${sudo[@]}" apt update -qq
+    "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt install -y -qq "${apt_missing[@]}"
+  fi
+fi
+
 # Required tools: stop before changing anything if one is missing.
 missing=()
-command -v brew >/dev/null 2>&1 || missing+=("brew (https://brew.sh)")
 command -v git >/dev/null 2>&1 || missing+=("git")
 command -v curl >/dev/null 2>&1 || missing+=("curl")
 if [ ${#missing[@]} -gt 0 ]; then
@@ -80,6 +108,38 @@ clone() {
   git clone --quiet --depth=1 "$url" "$dst"
   echo "cloned: $dst"
 }
+
+# --- Homebrew --------------------------------------------------------------------
+# Same folders as .zshenv looks in: macOS Apple Silicon, macOS Intel, Linux.
+BREW_CANDIDATES=(/opt/homebrew/bin/brew /usr/local/bin/brew /home/linuxbrew/.linuxbrew/bin/brew "$HOME/.linuxbrew/bin/brew")
+
+# find_brew: print the brew command, also when it is installed but not on PATH yet
+find_brew() {
+  local b
+  if command -v brew >/dev/null 2>&1; then command -v brew; return 0; fi
+  for b in "${BREW_CANDIDATES[@]}"; do
+    if [ -x "$b" ]; then echo "$b"; return 0; fi
+  done
+  return 1
+}
+
+if brew_cmd="$(find_brew)"; then
+  echo "ok:     $brew_cmd"
+else
+  if [ ! -t 0 ]; then
+    # The Homebrew installer asks for confirmation and the sudo password.
+    echo "error: Homebrew is not installed; run ./install.sh in a terminal to install it" >&2
+    exit 1
+  fi
+  echo "installing Homebrew (it asks for confirmation and your sudo password)"
+  # Same installer on macOS and Linux. On macOS it also installs the Xcode Command
+  # Line Tools, which provide the real git used below.
+  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  brew_cmd="$(find_brew)" || { echo "error: Homebrew install failed: no brew found" >&2; exit 1; }
+fi
+# Put brew on PATH for the rest of this script. Not written to ~/.bashrc or any
+# other file: .zshenv sets up Homebrew for every zsh.
+eval "$("$brew_cmd" shellenv)"
 
 # Oh My Zsh, its plugins and the prompt theme (not kept in this repo)
 ZSH_DIR="$HOME/.oh-my-zsh"
