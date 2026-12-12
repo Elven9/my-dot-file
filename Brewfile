@@ -8,6 +8,12 @@ brew "ripgrep"  # rg - fast recursive search
 brew "fd"       # fast file finder (yazi `s` filename search)
 brew "jq"       # JSON processor
 brew "just"     # command runner (https://github.com/casey/just)
-brew "mole"     # mo - macOS cleanup & optimization tool
+brew "eza"      # modern ls (aliased as ls in .zshrc)
+brew "bat"      # cat with syntax highlighting (aliased as cat in .zshrc)
 
-cask "bruno"    # API client (Postman alternative)
+# macOS only (casks and mole don't exist on Linux)
+if OS.mac?
+  brew "mole"     # mo - macOS cleanup & optimization tool
+
+  cask "bruno"    # API client (Postman alternative)
+end
