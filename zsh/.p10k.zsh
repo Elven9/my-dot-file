@@ -186,6 +186,8 @@
   typeset -g POWERLEVEL9K_OS_ICON_BACKGROUND=7
   # Custom icon.
   # typeset -g POWERLEVEL9K_OS_ICON_CONTENT_EXPANSION='⭐'
+  # Show OS icon followed by the machine name (short hostname, first 10 chars).
+  typeset -g POWERLEVEL9K_OS_ICON_CONTENT_EXPANSION='${P9K_CONTENT} %10>>%m%>>'
 
   ################################[ prompt_char: prompt symbol ]################################
   # Transparent background.
