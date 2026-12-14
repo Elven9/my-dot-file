@@ -36,8 +36,10 @@ vim.keymap.set("i", "<M-Right>", "<S-Right>", { desc = "Word forward" })
 vim.keymap.set({ "n", "v" }, "<M-Left>", "b", { desc = "Word back" })
 vim.keymap.set({ "n", "v" }, "<M-Right>", "w", { desc = "Word forward" })
 
--- Use exact hex colors (truecolor); Neovim's built-in default colorscheme
+-- Use exact hex colors (truecolor)
 vim.o.termguicolors = true
+-- Built-in "evening" colorscheme (dark blue-grey background)
+vim.cmd.colorscheme("evening")
 
 -- Build telescope-fzf-native after install/update (vim.pack has no build step).
 -- Must be defined before vim.pack.add().
