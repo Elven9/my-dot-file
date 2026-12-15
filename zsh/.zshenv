@@ -55,7 +55,7 @@ unset _node_v
 path=(
   $_node_bin
   $HOME/.local/bin(N)
-  $HOME/Tooling/bin(N)
+  $HOME/tools/bin(N)
   ${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/bin}
   ${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/sbin}
   $HOME/go/bin(N)
