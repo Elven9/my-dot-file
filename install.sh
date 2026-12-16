@@ -15,7 +15,10 @@
 #   - brew bundle only installs what is missing;
 #   - the login shell is only switched when it is not zsh yet;
 #   - nvm and node are only installed when missing (upgrade nvm by running
-#     its installer again, see install_nvm below).
+#     its installer again, see install_nvm below);
+#   - default-packages missing from the default node are installed;
+#   - global skills (global-skills) are only added when missing;
+#   - agent-browser's Chrome and its Linux libraries are only installed when missing.
 # Keep it this way when adding steps: check before you change.
 #
 # Requires git and curl (installed with apt on Debian/Ubuntu); fails before
@@ -224,4 +227,112 @@ else
   status=$?
   set -eu
   [ "$status" -eq 0 ] || { echo "error: nvm install --lts failed" >&2; exit 1; }
+fi
+
+# Put nvm's default node on PATH for the rest of this script (nvm is not loaded in bash).
+set +eu
+# shellcheck source=/dev/null
+. "$NVM_DIR/nvm.sh" --no-use
+nvm use --silent default
+status=$?
+set -eu
+[ "$status" -eq 0 ] || { echo "error: nvm use default failed" >&2; exit 1; }
+
+# default-packages only come with a new `nvm install`: add the ones the default node lacks.
+pkg_missing=()
+while read -r pkg _ || [ -n "$pkg" ]; do   # || ...: also read a last line without newline
+  case "$pkg" in ''|'#'*) continue ;; esac
+  npm ls -g --depth=0 "$pkg" >/dev/null 2>&1 || pkg_missing+=("$pkg")
+done < "$DOTFILES/default-packages"
+if [ ${#pkg_missing[@]} -eq 0 ]; then
+  echo "ok:     default-packages in node $(node --version)"
+else
+  echo "installing global npm packages: ${pkg_missing[*]}"
+  npm install -g "${pkg_missing[@]}"
+fi
+
+# --- Global agent skills (pi) ------------------------------------------------------
+# global-skills lists them; the skills CLI has no restore for global skills.
+# Installed = any global skill folder (tracked, modified or hand-made), so none is ever
+# overwritten; "missing" (in the lock, folder gone) is added again. If the list cannot be
+# read, stop: treating it as empty would reinstall every skill.
+if ! skills_json="$(npx -y skills ls -g --json 2>/dev/null)" \
+  || ! installed_skills="$(node -e '
+      for (const k of JSON.parse(process.argv[1])) if (k.status !== "missing") console.log(k.name)
+    ' "$skills_json")"; then
+  echo "error: could not list global skills (npx skills ls -g --json); check network and npm" >&2
+  exit 1
+fi
+listed_skills=()
+while read -r src skill _ || [ -n "$src" ]; do   # || ...: also read a last line without newline
+  case "$src" in ''|'#'*) continue ;; esac
+  if [ -z "$skill" ]; then
+    echo "error: global-skills: line '$src' has no skill name" >&2
+    exit 1
+  fi
+  listed_skills+=("$skill")
+  if grep -qxF "$skill" <<<"$installed_skills"; then
+    echo "ok:     skill $skill"
+  else
+    echo "adding skill $skill from $src"
+    npx -y skills add "$src" -g -y -a pi --skill "$skill"
+  fi
+done < "$DOTFILES/global-skills"
+while read -r skill; do
+  [ -n "$skill" ] || continue
+  # ${a[@]+...}: an empty array is "unbound" under set -u in bash < 4.4 (macOS /bin/bash)
+  printf '%s\n' ${listed_skills[@]+"${listed_skills[@]}"} | grep -qxF "$skill" \
+    || echo "note: global skill $skill is not in global-skills (keep it there, or: npx skills rm -g $skill)"
+done <<<"$installed_skills"
+
+# --- agent-browser: Chrome for Testing and its Linux libraries ----------------------
+# `agent-browser install` checks the network for the newest Chrome on every run, so only
+# run it when no Chrome is downloaded yet.
+AB_BROWSERS="$HOME/.agent-browser/browsers"
+# agent-browser unpacks Chrome in place, so an interrupted download leaves a half Chrome
+# that it (and find_ab_chrome) would take as installed. ab_install marks the download;
+# a marker left behind means it was interrupted, and the next run removes what it unpacked
+# (a re-downloadable cache, nothing of yours).
+AB_MARKER="$AB_BROWSERS/.install-sh-downloading"
+# ab_install [--with-deps]: run agent-browser install under the marker
+ab_install() {
+  mkdir -p "$AB_BROWSERS"
+  touch "$AB_MARKER"
+  agent-browser install "$@"
+  rm -f "$AB_MARKER"
+}
+if [ -e "$AB_MARKER" ]; then
+  while IFS= read -r partial; do
+    echo "removing interrupted Chrome download: $partial"
+    rm -rf "$partial"
+  done < <(find "$AB_BROWSERS" -mindepth 1 -maxdepth 1 -type d -name 'chrome-*' -newer "$AB_MARKER")
+  rm -f "$AB_MARKER"
+fi
+# find_ab_chrome: print the downloaded Chrome binary (same layouts agent-browser looks for)
+find_ab_chrome() {
+  [ -d "$AB_BROWSERS" ] || return 1
+  find "$AB_BROWSERS" -maxdepth 6 -type f \
+    \( -path '*/chrome' -o -name 'Google Chrome for Testing' \) -perm -u+x 2>/dev/null | head -1 | grep .
+}
+if ! command -v agent-browser >/dev/null 2>&1; then
+  echo "note: agent-browser is not installed; it should come from default-packages"
+else
+  if ab_chrome="$(find_ab_chrome)"; then
+    echo "ok:     agent-browser Chrome $ab_chrome"
+  else
+    echo "installing Chrome for agent-browser"
+    ab_install
+    ab_chrome="$(find_ab_chrome)" || { echo "error: agent-browser install left no Chrome" >&2; exit 1; }
+  fi
+  # Linux: Chrome needs system libraries; `install --with-deps` adds them with sudo.
+  if [ "$(uname)" = Linux ]; then
+    if ! ldd "$ab_chrome" 2>/dev/null | grep -q 'not found'; then
+      echo "ok:     agent-browser Chrome libraries"
+    elif [ "$(id -u)" -eq 0 ] || [ -t 0 ] || sudo -n true 2>/dev/null; then
+      echo "installing Chrome libraries for agent-browser (sudo may ask for your password)"
+      ab_install --with-deps   # also downloads a newer Chrome if there is one
+    else
+      echo "note: Chrome libraries for agent-browser are missing; run ./install.sh in a terminal (sudo asks for your password)"
+    fi
+  fi
 fi

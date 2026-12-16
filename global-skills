@@ -1,0 +1,11 @@
+# Global agent skills (https://github.com/vercel-labs/skills), installed by install.sh
+# for pi only (~/.agents/skills) with: npx skills add <source> -g -a pi --skill <skill>
+# The skills CLI cannot restore global skills from its lock file, so this list is the
+# source of truth. install.sh only adds missing skills; remove one by hand with
+# `npx skills rm -g <skill>` after deleting its line here.
+#
+# Format: <source> <skill>   (source as accepted by `skills add`, e.g. owner/repo)
+
+# needs the agent-browser CLI from default-packages; the skill is a stub that runs
+# `agent-browser skills get core`
+vercel-labs/agent-browser agent-browser
