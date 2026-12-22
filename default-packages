@@ -2,9 +2,6 @@
 # nvm reads this from $NVM_DIR/default-packages
 @earendil-works/pi-coding-agent
 typescript
-<<<<<<< HEAD
 agent-browser
 @immich/cli
-=======
 pnpm
->>>>>>> 814605d (Add pnpm: global npm package, PNPM_HOME on PATH, cached zsh completion)
