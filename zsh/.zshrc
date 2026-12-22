@@ -54,6 +54,19 @@ if [[ -s $NVM_DIR/nvm.sh ]]; then
   }
 fi
 
+# --- pnpm completion ---------------------------------------------------------------
+# `pnpm completion zsh` starts node (slow), so its output is cached and only
+# made again when pnpm is newer than the cache (after a pnpm update).
+if (( $+commands[pnpm] )); then
+  _pnpm_comp=${XDG_CACHE_HOME:-$HOME/.cache}/zsh/pnpm-completion.zsh
+  if [[ ! -s $_pnpm_comp || $commands[pnpm] -nt $_pnpm_comp ]]; then
+    mkdir -p ${_pnpm_comp:h}
+    pnpm completion zsh >| $_pnpm_comp 2>/dev/null || rm -f $_pnpm_comp
+  fi
+  [[ -s $_pnpm_comp ]] && source $_pnpm_comp
+  unset _pnpm_comp
+fi
+
 # --- Tools ----------------------------------------------------------------------
 # zoxide: `z foo` jumps to the most used folder matching foo, `zi` picks one
 (( $+commands[zoxide] )) && eval "$(zoxide init zsh)"

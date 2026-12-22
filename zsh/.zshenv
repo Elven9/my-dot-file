@@ -50,10 +50,17 @@ if [[ -r $NVM_DIR/alias/default ]]; then
 fi
 unset _node_v
 
+# --- pnpm --------------------------------------------------------------------
+# pnpm itself is a global npm package (default-packages). PNPM_HOME is where
+# `pnpm add -g` puts global packages; their commands go in $PNPM_HOME/bin
+# (pnpm 12), which pnpm requires on PATH.
+export PNPM_HOME=$HOME/.local/share/pnpm
+
 # --- PATH ------------------------------------------------------------------
 # First match wins. (N) drops a folder that does not exist on this machine.
 path=(
   $_node_bin
+  $PNPM_HOME/bin
   $HOME/.local/bin(N)
   $HOME/tools/bin(N)
   ${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/bin}
