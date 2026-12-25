@@ -12,6 +12,7 @@ brew "just"     # command runner (https://github.com/casey/just)
 brew "eza"      # modern ls (aliased as ls in .zshrc)
 brew "bat"      # cat with syntax highlighting (aliased as cat in .zshrc)
 brew "zoxide"   # z - jump to frequently used folders
+brew "go"       # Go toolchain (golang)
 brew "rustfs-cli" # S3-compatible CLI client for RustFS (https://github.com/rustfs/cli)
 
 # macOS only (casks and mole don't exist on Linux)
