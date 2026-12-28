@@ -18,7 +18,7 @@
 set -euo pipefail
 
 SERVICE="${SERVICE:-USB 10/100/1000 LAN}"
-DOMAINS=(synology.inc synois.synology.com)
+DOMAINS=(synology.inc synois.synology.com chat.synology.com)
 VBM=10.17.211.133
 RESOLVER_DIR=/etc/resolver
 MARKER="# managed by my-dot-files/syno-route.sh"
