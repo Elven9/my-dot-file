@@ -9,3 +9,6 @@
 # needs the agent-browser CLI from default-packages; the skill is a stub that runs
 # `agent-browser skills get core`
 vercel-labs/agent-browser agent-browser
+
+# Slidev presentations (https://sli.dev)
+slidevjs/slidev slidev
