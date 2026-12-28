@@ -16,6 +16,7 @@ brew "go"       # Go toolchain (golang)
 brew "gh"       # GitHub CLI (https://cli.github.com)
 brew "nats"     # NATS CLI for NATS Server and JetStream (https://github.com/nats-io/natscli)
 brew "rustfs-cli" # S3-compatible CLI client for RustFS (https://github.com/rustfs/cli)
+brew "openfortivpn" # FortiGate SSL VPN client (https://github.com/adrienverge/openfortivpn)
 
 # macOS only (casks and mole don't exist on Linux)
 if OS.mac?
