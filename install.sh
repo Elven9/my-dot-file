@@ -18,6 +18,8 @@
 #     its installer again, see install_nvm below);
 #   - default-packages missing from the default node are installed;
 #   - global skills (global-skills) are only added when missing;
+#   - ~/.pi/agent/models.json is only rewritten when pi/models.base.json + the machine's
+#     models.local.json give something different (see pi/sync-models.sh);
 #   - agent-browser's Chrome and its Linux libraries are only installed when missing.
 # Keep it this way when adding steps: check before you change.
 #
@@ -284,6 +286,10 @@ while read -r skill; do
   printf '%s\n' ${listed_skills[@]+"${listed_skills[@]}"} | grep -qxF "$skill" \
     || echo "note: global skill $skill is not in global-skills (keep it there, or: npx skills rm -g $skill)"
 done <<<"$installed_skills"
+
+# --- pi models (models.json) -------------------------------------------------------
+# Shared model list in pi/models.base.json, per-machine URL/keys in ~/.pi/agent/models.local.json.
+"$DOTFILES/pi/sync-models.sh"
 
 # --- agent-browser: Chrome for Testing and its Linux libraries ----------------------
 # `agent-browser install` checks the network for the newest Chrome on every run, so only
