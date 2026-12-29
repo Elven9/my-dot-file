@@ -1,0 +1,34 @@
+{
+  "defaultProvider": "cpa",
+  "defaultModel": "claude-opus-5-6",
+  "defaultTools": [
+    "+codemode"
+  ],
+  "toolRef": {
+    "summaryModel": "cpa/claude-haiku-5-5"
+  },
+  "codemode": {
+    "mode": "only"
+  },
+  "hideThinkingBlock": true,
+  "quietStartup": "header",
+  "packages": [
+    "git:github.com/Elven9/pi-agent"
+  ],
+  "fullscreenExitOutput": "resume-hint",
+  "tags": {
+    "presets": {
+      "dev": [
+        "bug",
+        "feature",
+        "refactor",
+        "docs",
+        "qa-inquiry"
+      ],
+      "ops": [
+        "deployment",
+        "research"
+      ]
+    }
+  }
+}
