@@ -2,6 +2,8 @@
 # Install all:   brew bundle --file=Brewfile
 # Check status:  brew bundle check --file=Brewfile
 
+tap "oven-sh/bun"
+
 brew "zsh"      # shell (same version on macOS and Linux)
 brew "neovim"   # nvim - editor
 brew "yazi"     # terminal file manager
@@ -17,6 +19,7 @@ brew "gh"       # GitHub CLI (https://cli.github.com)
 brew "nats"     # NATS CLI for NATS Server and JetStream (https://github.com/nats-io/natscli)
 brew "rustfs-cli" # S3-compatible CLI client for RustFS (https://github.com/rustfs/cli)
 brew "openfortivpn" # FortiGate SSL VPN client (https://github.com/adrienverge/openfortivpn)
+brew "oven-sh/bun/bun" # bun - JavaScript runtime & package manager (https://bun.sh)
 
 # macOS only (casks and mole don't exist on Linux)
 if OS.mac?
