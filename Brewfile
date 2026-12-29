@@ -2,6 +2,8 @@
 # Install all:   brew bundle --file=Brewfile
 # Check status:  brew bundle check --file=Brewfile
 
+# Formulae from third-party taps must also be listed in BREW_TRUSTED_FORMULAE
+# (install.sh), or brew refuses to install them.
 tap "oven-sh/bun"
 
 brew "zsh"      # shell (same version on macOS and Linux)

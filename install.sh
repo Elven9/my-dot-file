@@ -12,6 +12,7 @@
 #     `omz update` / git pull, not with this script);
 #   - Debian/Ubuntu: only missing apt packages are installed;
 #   - Homebrew is only installed when no brew is found;
+#   - third-party formulae are only trusted when brew does not trust them yet;
 #   - brew bundle only installs what is missing;
 #   - the login shell is only switched when it is not zsh yet;
 #   - nvm and node are only installed when missing (upgrade nvm by running
@@ -162,7 +163,18 @@ link zsh/.p10k.zsh "$HOME/.p10k.zsh"
 link nvim "$HOME/.config/nvim"
 
 # Homebrew packages (skip with NO_BREW=1)
+# Brew refuses formulae from third-party taps until they are trusted. Trust each formula
+# the Brewfile takes from such a tap (not the whole tap), so brew bundle can install it.
+BREW_TRUSTED_FORMULAE=(oven-sh/bun/bun)
 if [ -z "${NO_BREW:-}" ]; then
+  trusted="$(brew trust --json v1)"
+  for formula in "${BREW_TRUSTED_FORMULAE[@]}"; do
+    if grep -qF "\"$formula\"" <<<"$trusted"; then
+      echo "ok:     brew trusts $formula"
+    else
+      brew trust --formula "$formula"
+    fi
+  done
   brew bundle --file="$DOTFILES/Brewfile"
 fi
 
