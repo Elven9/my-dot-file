@@ -1,25 +1,32 @@
 #!/usr/bin/env bash
-# Reach the company network (Synology, 10.17.x.x) over the wired Ethernet, even when
-# another service (e.g. Wi-Fi on the iPhone hotspot) is first in the service order:
-#   - route:  10.17.0.0/16 via the Ethernet's gateway (persistent "additional route"
-#             on the Ethernet service: survives reboots, only applies while it is up)
-#   - DNS:    /etc/resolver/<domain> for the company domains, pointing at the
-#             Ethernet's DHCP name servers (they are in 10.17.x.x, so they need the route)
+# Reach the company network (Synology, 10.17.x.x) over whichever interface can reach it,
+# even when another service (e.g. the iPhone hotspot) is first in the service order.
 #
-#   ./syno-route.sh up       add or refresh the route and resolver files
-#   ./syno-route.sh down     remove them
-#   ./syno-route.sh status   show the route, resolver files and lookups (default)
+# up probes the candidate services in order (SERVICES, Ethernet first, then Wi-Fi): a
+# service is usable when it is up, has a router and DHCP name servers, and one of those
+# name servers answers DNS over TCP/53 through that interface (nc -b <dev>). The first
+# usable one gets:
+#   - route:  10.17.0.0/16 via its gateway (persistent "additional route" on that
+#             service: survives reboots, only applies while the service is up); the
+#             route is removed from the other candidates
+#   - DNS:    /etc/resolver/<domain> for the company domains, pointing at its DHCP
+#             name servers (they are in 10.17.x.x, so they need the route)
+#
+#   ./syno-route.sh up       probe, then add or refresh the route and resolver files
+#   ./syno-route.sh down     remove them (from every candidate service)
+#   ./syno-route.sh status   show the probes, routes, resolver files and lookups (default)
 #   ./syno-route.sh flush    clear the macOS DNS cache (stale answers after a network switch)
 #
 # Reentrant: up and down can be run any number of times, also after an interrupted
-# run; up refreshes the gateway and name servers when DHCP hands out new ones.
+# run; up re-probes and refreshes the gateway and name servers each time.
 # Only resolver files carrying the MARKER line are written or removed.
 #
-# Overrides from the environment: SERVICE, GATEWAY, DNS_SERVERS ("a b c"),
-# TIMEOUT (seconds per check in status, default 3).
+# Overrides from the environment: SERVICE (skip probing, use this service),
+# GATEWAY, DNS_SERVERS ("a b c"), TIMEOUT (seconds per check, default 3).
 set -euo pipefail
 
-SERVICE="${SERVICE:-USB 10/100/1000 LAN}"
+SERVICES=("USB 10/100/1000 LAN" "Wi-Fi")
+if [[ -n "${SERVICE:-}" ]]; then SERVICES=("$SERVICE"); fi
 DOMAINS=(synology.inc synois.synology.com chat.synology.com)
 VBM=10.17.211.133
 RESOLVER_DIR=/etc/resolver
@@ -35,28 +42,42 @@ with_timeout() {
   perl -e 'alarm shift; exec @ARGV or die "exec: $!\n"' "$secs" "$@"
 }
 
-device() {
+device() { # $1 = service; its interface (en0, en7, ...)
   networksetup -listallhardwareports \
-    | awk -v port="Hardware Port: $SERVICE" '$0 == port { getline; print $2; exit }'
+    | awk -v port="Hardware Port: $1" '$0 == port { getline; print $2; exit }'
 }
 
-gateway() {
+gateway() { # $1 = service; empty when it has no router
   if [[ -n "${GATEWAY:-}" ]]; then echo "$GATEWAY"; return; fi
   local gw
-  gw="$(networksetup -getinfo "$SERVICE" 2>/dev/null | awk -F': ' '/^Router:/ {print $2}' || true)"
-  [[ -n "$gw" && "$gw" != none ]] || die "no router on \"$SERVICE\"; is the Ethernet cable plugged in?"
+  gw="$(networksetup -getinfo "$1" 2>/dev/null | awk -F': ' '/^Router:/ {print $2}' || true)"
+  [[ "$gw" == none ]] && gw=""
   echo "$gw"
 }
 
-dns_servers() { # space separated, from the Ethernet's DHCP lease
+dns_servers() { # $1 = device; space separated, from its DHCP lease; empty when none
   if [[ -n "${DNS_SERVERS:-}" ]]; then echo "$DNS_SERVERS"; return; fi
-  local dev servers
-  dev="$(device)"
-  [[ -n "$dev" ]] || die "no network service \"$SERVICE\""
-  servers="$(ipconfig getpacket "$dev" 2>/dev/null \
-    | sed -n 's/^domain_name_server (ip_mult): {\(.*\)}$/\1/p' | tr -d ',' || true)"
-  [[ -n "$servers" ]] || die "no DHCP name servers on $dev; set DNS_SERVERS=\"a b c\""
-  echo "$servers"
+  ipconfig getpacket "$1" 2>/dev/null \
+    | sed -n 's/^domain_name_server (ip_mult): {\(.*\)}$/\1/p' | tr -d ',' || true
+}
+
+# Probe a service. Prints "ok <device> <gateway> <servers...>" when a name server answers
+# through its interface, else "no <reason>". Never fails.
+probe() {
+  local svc="$1" dev gw servers ns
+  dev="$(device "$svc")"
+  [[ -n "$dev" ]] || { echo "no no such service"; return; }
+  ipconfig getifaddr "$dev" >/dev/null 2>&1 || { echo "no $dev is down"; return; }
+  gw="$(gateway "$svc")"
+  [[ -n "$gw" ]] || { echo "no no router on $dev"; return; }
+  servers="$(dns_servers "$dev")"
+  [[ -n "$servers" ]] || { echo "no no DHCP name servers on $dev"; return; }
+  for ns in $servers; do
+    if with_timeout "$TIMEOUT" nc -z -G "$TIMEOUT" -b "$dev" "$ns" 53 >/dev/null 2>&1; then
+      echo "ok $dev $gw $servers"; return
+    fi
+  done
+  echo "no name servers ($servers) do not answer through $dev"
 }
 
 # True when the file is absent or ours; refuses to touch files someone else made.
@@ -69,14 +90,31 @@ flush_dns() {
   sudo killall -HUP mDNSResponder 2>/dev/null || true
 }
 
+has_route() { # $1 = service
+  networksetup -getadditionalroutes "$1" 2>/dev/null | grep -q '^10\.17\.0\.0 '
+}
+
 up() {
-  local gw servers d f want changed=0
-  gw="$(gateway)"
-  servers="$(dns_servers)"
+  local svc result chosen="" dev gw servers d f want changed=0
+  for svc in "${SERVICES[@]}"; do
+    result="$(probe "$svc")"
+    echo "probe:  $svc: $result"
+    if [[ -z "$chosen" && "$result" == ok\ * ]]; then
+      chosen="$svc"
+      read -r _ dev gw servers <<<"$result"
+    fi
+  done
+  [[ -n "$chosen" ]] || die "no service reaches the company DNS; check the cable / Wi-Fi"
   sudo -v
 
-  echo "==> Route: 10.17.0.0/16 via $gw on $SERVICE"
-  sudo networksetup -setadditionalroutes "$SERVICE" 10.17.0.0 255.255.0.0 "$gw"
+  echo "==> Route: 10.17.0.0/16 via $gw on $chosen ($dev)"
+  sudo networksetup -setadditionalroutes "$chosen" 10.17.0.0 255.255.0.0 "$gw"
+  for svc in "${SERVICES[@]}"; do
+    if [[ "$svc" != "$chosen" ]] && has_route "$svc"; then
+      echo "        removing the route from $svc"
+      sudo networksetup -setadditionalroutes "$svc"
+    fi
+  done
 
   sudo mkdir -p "$RESOLVER_DIR"
   for d in "${DOMAINS[@]}"; do
@@ -97,11 +135,15 @@ up() {
 }
 
 down() {
-  local d f changed=0
+  local svc d f changed=0
   sudo -v
 
-  echo "==> Route: removing additional routes on $SERVICE"
-  sudo networksetup -setadditionalroutes "$SERVICE"
+  for svc in "${SERVICES[@]}"; do
+    if has_route "$svc"; then
+      echo "==> Route: removing additional routes on $svc"
+      sudo networksetup -setadditionalroutes "$svc"
+    fi
+  done
 
   for d in "${DOMAINS[@]}"; do
     f="$RESOLVER_DIR/$d"
@@ -119,9 +161,15 @@ down() {
 }
 
 status() {
-  local d f ips
-  echo "==> Additional routes on $SERVICE"
-  networksetup -getadditionalroutes "$SERVICE"
+  local svc d f ips ns nss rc
+  echo "==> Probes (company DNS over TCP/53 per interface, ${TIMEOUT}s each)"
+  for svc in "${SERVICES[@]}"; do
+    echo "  $svc: $(probe "$svc")"
+  done
+  echo "==> Additional routes"
+  for svc in "${SERVICES[@]}"; do
+    echo "  $svc: $(networksetup -getadditionalroutes "$svc" 2>&1 | tr '\n' ' ')"
+  done
   echo "==> Route to vbm ($VBM)"
   route -n get "$VBM" | awk '/gateway|interface/ {$1=$1; print "  " $0}'
   echo "==> Resolvers"
@@ -134,8 +182,6 @@ status() {
     fi
   done
   echo "==> Name servers (DNS query for synology.inc, ${TIMEOUT}s each)"
-  local ns rc
-  local nss
   nss="$(grep -h '^nameserver' "$RESOLVER_DIR"/* 2>/dev/null | awk '{print $2}' | sort -u || true)"
   if [[ -z "$nss" ]]; then # no resolver files: check the system's (IPv4) DNS servers instead
     nss="$(scutil --dns | sed -n '/^DNS configuration$/,/^DNS configuration (for scoped/p' \
