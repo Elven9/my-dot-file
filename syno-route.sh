@@ -9,8 +9,9 @@
 #   - route:  10.17.0.0/16 via its gateway (persistent "additional route" on that
 #             service: survives reboots, only applies while the service is up); the
 #             route is removed from the other candidates
-#   - DNS:    /etc/resolver/<domain> for the company domains, pointing at its DHCP
-#             name servers (they are in 10.17.x.x, so they need the route)
+#   - DNS:    /etc/resolver/<domain> for the company domains (and their subdomains,
+#             e.g. *.syno), pointing at its DHCP name servers (they are in
+#             10.17.x.x, so they need the route)
 #
 #   ./syno-route.sh up       probe, then add or refresh the route and resolver files
 #   ./syno-route.sh down     remove them (from every candidate service)
@@ -27,7 +28,9 @@ set -euo pipefail
 
 SERVICES=("USB 10/100/1000 LAN" "Wi-Fi")
 if [[ -n "${SERVICE:-}" ]]; then SERVICES=("$SERVICE"); fi
-DOMAINS=(synology.inc synois.synology.com chat.synology.com)
+DOMAINS=(synology.inc synois.synology.com chat.synology.com syno) # each also covers its subdomains (*.syno)
+# Host names status looks up; syno itself has no address, so a host in it stands in.
+LOOKUPS=(synology.inc synois.synology.com chat.synology.com dpg.syno)
 VBM=10.17.211.133
 RESOLVER_DIR=/etc/resolver
 MARKER="# managed by my-dot-files/syno-route.sh"
@@ -195,7 +198,7 @@ status() {
     fi
   done
   echo "==> Lookups (system resolver, ${TIMEOUT}s each)"
-  for d in "${DOMAINS[@]}"; do
+  for d in "${LOOKUPS[@]}"; do
     rc=0
     ips="$(with_timeout "$TIMEOUT" dscacheutil -q host -a name "$d" 2>/dev/null)" || rc=$?
     ips="$(awk '/^ip_address:/ {print $2}' <<<"$ips" | tr '\n' ' ')"
