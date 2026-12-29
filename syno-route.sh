@@ -9,12 +9,14 @@
 #   ./syno-route.sh up       add or refresh the route and resolver files
 #   ./syno-route.sh down     remove them
 #   ./syno-route.sh status   show the route, resolver files and lookups (default)
+#   ./syno-route.sh flush    clear the macOS DNS cache (stale answers after a network switch)
 #
 # Reentrant: up and down can be run any number of times, also after an interrupted
 # run; up refreshes the gateway and name servers when DHCP hands out new ones.
 # Only resolver files carrying the MARKER line are written or removed.
 #
-# Overrides from the environment: SERVICE, GATEWAY, DNS_SERVERS ("a b c").
+# Overrides from the environment: SERVICE, GATEWAY, DNS_SERVERS ("a b c"),
+# TIMEOUT (seconds per check in status, default 3).
 set -euo pipefail
 
 SERVICE="${SERVICE:-USB 10/100/1000 LAN}"
@@ -22,8 +24,16 @@ DOMAINS=(synology.inc synois.synology.com chat.synology.com)
 VBM=10.17.211.133
 RESOLVER_DIR=/etc/resolver
 MARKER="# managed by my-dot-files/syno-route.sh"
+TIMEOUT="${TIMEOUT:-3}"
 
 die() { echo "error: $*" >&2; exit 1; }
+
+# Run a command, killing it after $1 seconds (macOS has no timeout(1); perl ships with it).
+# Exit status 142 (SIGALRM) means it timed out.
+with_timeout() {
+  local secs="$1"; shift
+  perl -e 'alarm shift; exec @ARGV or die "exec: $!\n"' "$secs" "$@"
+}
 
 device() {
   networksetup -listallhardwareports \
@@ -123,10 +133,31 @@ status() {
       echo "  $d: (none, uses the default DNS)"
     fi
   done
-  echo "==> Lookups (system resolver)"
+  echo "==> Name servers (DNS query for synology.inc, ${TIMEOUT}s each)"
+  local ns rc
+  local nss
+  nss="$(grep -h '^nameserver' "$RESOLVER_DIR"/* 2>/dev/null | awk '{print $2}' | sort -u || true)"
+  if [[ -z "$nss" ]]; then # no resolver files: check the system's (IPv4) DNS servers instead
+    nss="$(scutil --dns | sed -n '/^DNS configuration$/,/^DNS configuration (for scoped/p' \
+      | awk '/nameserver\[/ && $3 ~ /^[0-9.]+$/ {print $3}' | sort -u)"
+  fi
+  for ns in $nss; do
+    if dig +time="$TIMEOUT" +tries=1 @"$ns" synology.inc SOA >/dev/null 2>&1; then
+      echo "  $ns: answers"
+    else
+      echo "  $ns: no response (unreachable or blocked)"
+    fi
+  done
+  echo "==> Lookups (system resolver, ${TIMEOUT}s each)"
   for d in "${DOMAINS[@]}"; do
-    ips="$(dscacheutil -q host -a name "$d" | awk '/^ip_address:/ {print $2}' | tr '\n' ' ')"
-    echo "  $d: ${ips:-(no answer)}"
+    rc=0
+    ips="$(with_timeout "$TIMEOUT" dscacheutil -q host -a name "$d" 2>/dev/null)" || rc=$?
+    ips="$(awk '/^ip_address:/ {print $2}' <<<"$ips" | tr '\n' ' ')"
+    if (( rc == 142 )); then
+      echo "  $d: (timed out)"
+    else
+      echo "  $d: ${ips:-(no answer)}"
+    fi
   done
 }
 
@@ -134,5 +165,6 @@ case "${1:-status}" in
   up)     up;   status ;;
   down)   down; status ;;
   status) status ;;
-  *) echo "usage: $0 [up|down|status]" >&2; exit 2 ;;
+  flush)  echo "==> Flushing the DNS cache"; flush_dns; status ;;
+  *) echo "usage: $0 [up|down|status|flush]" >&2; exit 2 ;;
 esac
