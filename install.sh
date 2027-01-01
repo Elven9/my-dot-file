@@ -15,8 +15,10 @@
 #   - third-party formulae are only trusted when brew does not trust them yet;
 #   - brew bundle only installs what is missing;
 #   - the login shell is only switched when it is not zsh yet;
-#   - nvm and node are only installed when missing (upgrade nvm by running
-#     its installer again, see install_nvm below);
+#   - nvm is only installed when missing (upgrade nvm by running its
+#     installer again, see install_nvm below);
+#   - node NODE_VERSION is only installed when missing, and nvm's default
+#     alias is only changed when it is not NODE_VERSION yet;
 #   - default-packages missing from the default node are installed;
 #   - global skills (global-skills) are only added when missing;
 #   - ~/.pi/agent/models.json is only rewritten when pi/models.base.json + the machine's
@@ -36,6 +38,7 @@ set -euo pipefail
 DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 NVM_VERSION=v0.42.0                      # https://github.com/nvm-sh/nvm/releases
+NODE_VERSION=v26.15.1                    # nvm's default node on every machine
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 
 # --- Debian/Ubuntu system packages ---------------------------------------------------
@@ -229,20 +232,32 @@ fi
 # Global npm packages for every node version: must be in place before node is installed.
 link default-packages "$NVM_DIR/default-packages"
 
-# Node: install the current LTS when no version is installed yet. The first version
-# becomes nvm's default, which .zshenv puts on PATH. default-packages come with it.
-if compgen -G "$NVM_DIR/versions/node/v*" >/dev/null; then
-  echo "ok:     node $(ls "$NVM_DIR/versions/node" | tr '\n' ' ')"
+# Node: install NODE_VERSION when missing (default-packages come with it) and make it
+# nvm's default, which .zshenv puts on PATH. Older versions are left installed.
+# nvm.sh is not written for set -eu, so load and run it with those off.
+set +eu
+# shellcheck source=/dev/null
+. "$NVM_DIR/nvm.sh" --no-use
+set -eu
+if [ -d "$NVM_DIR/versions/node/$NODE_VERSION" ]; then
+  echo "ok:     node $NODE_VERSION"
 else
-  echo "installing node (LTS) with nvm"
-  # nvm.sh is not written for set -eu, so load and run it with those off.
+  echo "installing node $NODE_VERSION with nvm"
   set +eu
-  # shellcheck source=/dev/null
-  . "$NVM_DIR/nvm.sh" --no-use
-  nvm install --lts
+  nvm install "$NODE_VERSION"
   status=$?
   set -eu
-  [ "$status" -eq 0 ] || { echo "error: nvm install --lts failed" >&2; exit 1; }
+  [ "$status" -eq 0 ] || { echo "error: nvm install $NODE_VERSION failed" >&2; exit 1; }
+fi
+if [ "$(cat "$NVM_DIR/alias/default" 2>/dev/null)" = "$NODE_VERSION" ]; then
+  echo "ok:     nvm default $NODE_VERSION"
+else
+  set +eu
+  nvm alias default "$NODE_VERSION" >/dev/null
+  status=$?
+  set -eu
+  [ "$status" -eq 0 ] || { echo "error: nvm alias default $NODE_VERSION failed" >&2; exit 1; }
+  echo "set:    nvm default -> $NODE_VERSION"
 fi
 
 # Put nvm's default node on PATH for the rest of this script (nvm is not loaded in bash).
